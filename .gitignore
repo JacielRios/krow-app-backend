@@ -3,6 +3,7 @@
 **/node_modules
 /build
 **/.next
+/apps/web/next-env.d.ts
 *.tsbuildinfo
 
 # Logs

@@ -126,6 +126,6 @@ describe('dashboard del conductor', () => {
     render(<DriverDashboard />);
     expect(
       screen.getByRole('link', { name: /historial de viajes realizados/i }),
-    ).toHaveAttribute('href', '/conductor/viajes');
+    ).toHaveAttribute('href', '/driver/viajes');
   });
 });

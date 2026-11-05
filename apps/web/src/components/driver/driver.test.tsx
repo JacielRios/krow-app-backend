@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import ProfilePage from '@/app/conductor/perfil/page';
-import DriverDashboard from '@/app/conductor/dashboard/page';
-import DriverTripHistory from '@/app/conductor/viajes/page';
-import DriverFinance from '@/app/conductor/finanzas/page';
+import ProfilePage from '@/app/driver/page';
+import DriverDashboard from '@/app/driver/dashboard/page';
+import DriverTripHistory from '@/app/driver/viajes/page';
+import DriverFinance from '@/app/driver/finanzas/page';
 import { verifyDriverSession, type DriverPage } from '@/lib/driver-auth';
 import {
   currentWeekStart,
@@ -32,6 +32,9 @@ const { resource, reload, download } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/driver-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/driver-auth')>()),
+  useDriverResource: (path: string) => resource(path),
+}));
+vi.mock('@/lib/driver-api', () => ({
   useDriverResource: (path: string) => resource(path),
 }));
 vi.mock('@/components/driver/driver-report-pdf', () => ({
@@ -249,7 +252,7 @@ describe('dashboard del conductor', () => {
     render(<DriverDashboard />);
     expect(
       screen.getByRole('link', { name: /historial de viajes realizados/i }),
-    ).toHaveAttribute('href', '/conductor/viajes');
+    ).toHaveAttribute('href', '/driver/viajes');
   });
 });
 });
@@ -714,4 +717,3 @@ describe('PDF del reporte semanal', () => {
   });
 });
 });
-

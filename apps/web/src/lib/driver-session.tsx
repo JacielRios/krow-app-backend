@@ -43,7 +43,7 @@ export function useDriverAuth() {
 /**
  * Protege el panel del conductor: exige una sesión de Supabase y que el
  * backend confirme el perfil de conductor. Mientras tanto no muestra nada.
- 
+
 export function DriverAuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);

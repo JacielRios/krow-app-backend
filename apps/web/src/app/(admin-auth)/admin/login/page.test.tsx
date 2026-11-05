@@ -91,7 +91,7 @@ describe('login de administrador y conductor', () => {
     chooseRole('Conductor');
     submit();
     await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/driver/dashboard'),
+      expect(mocks.replace).toHaveBeenCalledWith('/driver'),
     );
     expect(mocks.verifyDriver).toHaveBeenCalledWith(session);
     expect(mocks.verifyAdmin).not.toHaveBeenCalled();

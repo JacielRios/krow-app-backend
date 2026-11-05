@@ -52,14 +52,14 @@ export class SupabaseAuthGuard implements CanActivate {
         .select('is_active, deleted_at')
         .eq('uuid', data.user.id)
         .maybeSingle();
-        /*Cambio-Alexa*/
+      /*Cambio-Alexa*/
       if (result.error) {
         console.error('[SupabaseAuthGuard] Error al consultar users:', {
-        code: result.error.code,
-        message: result.error.message,
-        details: result.error.details,
-        hint: result.error.hint,
-      });
+          code: result.error.code,
+          message: result.error.message,
+          details: result.error.details,
+          hint: result.error.hint,
+        });
         throw new UnauthorizedException('No se pudo verificar la cuenta');
       }
       /*if (result.error)

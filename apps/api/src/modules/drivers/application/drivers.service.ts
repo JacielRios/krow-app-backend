@@ -322,9 +322,9 @@ export class DriversService {
 
   /** Confirma que la cuenta autenticada es un conductor habilitado. */
   me(user: AuthenticatedUser) {
-    return this.withDriver(user, async (_client, driverId) => ({
-      driver_id: driverId,
-    }));
+    return this.withDriver(user, (_client, driverId) =>
+      Promise.resolve({ driver_id: driverId }),
+    );
   }
 
   /** Datos del perfil del conductor, sin identificadores. */

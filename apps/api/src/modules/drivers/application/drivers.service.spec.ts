@@ -7,7 +7,8 @@ import { PilotDatabase } from '../../pilot/pilot.database.js';
 import type { AuthenticatedUser } from '../../auth/domain/authenticated-user.js';
 import { DriversService } from './drivers.service.js';
 
-const uid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+const uid = (n: number) =>
+  `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const userFor = (n: number): AuthenticatedUser => ({
   id: uid(n),
   email: null,
@@ -21,9 +22,18 @@ const driverB = userFor(2);
 describe('driver validation', () => {
   it('rejects a weekly report that does not start on Monday or has a bad date', async () => {
     const transaction = jest.fn();
-    const service = new DriversService({ transaction } as unknown as PilotDatabase);
-    for (const weekStart of ['2026-10-20', '2026-10-25', '2026-02-30', '2026-10-19T00:00:00Z'])
-      await expect(service.weeklyReport(driverA, { weekStart })).rejects.toBeInstanceOf(BadRequestException);
+    const service = new DriversService({
+      transaction,
+    } as unknown as PilotDatabase);
+    for (const weekStart of [
+      '2026-10-20',
+      '2026-10-25',
+      '2026-02-30',
+      '2026-10-19T00:00:00Z',
+    ])
+      await expect(
+        service.weeklyReport(driverA, { weekStart }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     expect(transaction).not.toHaveBeenCalled();
   });
 
@@ -101,7 +111,12 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
       await postgres.query(
         `insert into public.users(uuid,full_name,email_address,profile_photo,academic_program,academic_period,is_active)
          values($1,$2,$3,$4,'Ingeniería en Sistemas',5,true)`,
-        [uid(n), `Conductor ${n}`, `c${n}@example.com`, n === 1 ? 'https://cdn.example/a.jpg' : null],
+        [
+          uid(n),
+          `Conductor ${n}`,
+          `c${n}@example.com`,
+          n === 1 ? 'https://cdn.example/a.jpg' : null,
+        ],
       );
       await postgres.query(
         `insert into public.driver_profiles(driver_id,user_id,license_number,license_expiry,rating,status,admin_status,created_at)
@@ -117,18 +132,46 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
   });
 
   it.each([
-    ['has no driver profile', () => postgres.exec('delete from public.driver_profiles')],
-    ['is still pending approval', () => postgres.exec("update public.driver_profiles set status='pending'")],
-    ['was suspended by an administrator', () => postgres.exec("update public.driver_profiles set admin_status='suspended'")],
-    ['belongs to a deactivated account', () => postgres.exec('update public.users set is_active=false')],
-  ])('denies an account that %s, ignoring forged metadata', async (_name, setup) => {
-    await setup();
-    await expect(service.me(driverA)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.dashboardSummary(driverA, range)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.rides(driverA, range)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.profile(driverA)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.weeklyReport(driverA, { weekStart: '2026-10-19' })).rejects.toBeInstanceOf(ForbiddenException);
-  });
+    [
+      'has no driver profile',
+      () => postgres.exec('delete from public.driver_profiles'),
+    ],
+    [
+      'is still pending approval',
+      () => postgres.exec("update public.driver_profiles set status='pending'"),
+    ],
+    [
+      'was suspended by an administrator',
+      () =>
+        postgres.exec(
+          "update public.driver_profiles set admin_status='suspended'",
+        ),
+    ],
+    [
+      'belongs to a deactivated account',
+      () => postgres.exec('update public.users set is_active=false'),
+    ],
+  ])(
+    'denies an account that %s, ignoring forged metadata',
+    async (_name, setup) => {
+      await setup();
+      await expect(service.me(driverA)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(
+        service.dashboardSummary(driverA, range),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.rides(driverA, range)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(service.profile(driverA)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(
+        service.weeklyReport(driverA, { weekStart: '2026-10-19' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
 
   it('summarizes only the caller trips, keeping cents and excluding cancellations', async () => {
     await postgres.exec(`
@@ -165,12 +208,19 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
       { date: '2026-10-07', completed: 1, cancelled: 1, revenue: 24.68 },
       { date: '2026-10-08', completed: 0, cancelled: 0, revenue: 25.05 },
     ]);
-    expect(summary.topRoutes.find((r) => r.route === 'Campus → A')).toMatchObject({
+    expect(
+      summary.topRoutes.find((r) => r.route === 'Campus → A'),
+    ).toMatchObject({
       trips: 1,
       occupancy: 50,
     });
     const other = await service.dashboardSummary(driverB, range);
-    expect(other).toMatchObject({ totalTrips: 1, passengers: 3, revenue: 1500, paid: 1500 });
+    expect(other).toMatchObject({
+      totalTrips: 1,
+      passengers: 3,
+      revenue: 1500,
+      paid: 1500,
+    });
   });
 
   it('returns real empty totals for a driver without trips', async () => {
@@ -193,14 +243,27 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
       insert into public.rides values('${uid(30)}','${uid(1)}','cancelled','2026-10-07T20:00:00Z','Campus','A',4,10);
       insert into public.rides values('${uid(31)}','${uid(2)}','completed','2026-10-07T20:00:00Z','Campus','A',4,10);
     `);
-    const first = await service.rides(driverA, { ...range, status: 'completed', pageSize: '5' });
+    const first = await service.rides(driverA, {
+      ...range,
+      status: 'completed',
+      pageSize: '5',
+    });
     expect(first).toMatchObject({ total: 12, page: 1, pageSize: 5 });
     expect(first.items).toHaveLength(5);
     const times = first.items.map((i) => Date.parse(i.departureTime));
     expect([...times].sort((a, b) => b - a)).toEqual(times);
-    const last = await service.rides(driverA, { ...range, status: 'completed', pageSize: '5', page: '3' });
+    const last = await service.rides(driverA, {
+      ...range,
+      status: 'completed',
+      pageSize: '5',
+      page: '3',
+    });
     expect(last.items).toHaveLength(2);
-    const beyond = await service.rides(driverA, { ...range, status: 'completed', page: '9' });
+    const beyond = await service.rides(driverA, {
+      ...range,
+      status: 'completed',
+      page: '9',
+    });
     expect(beyond).toMatchObject({ items: [], total: 12 });
   });
 
@@ -213,7 +276,10 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
         ('${uid(51)}','${uid(41)}','completed',2),
         ('${uid(52)}','${uid(41)}','cancelled',1);
     `);
-    const { items } = await service.rides(driverA, { ...range, status: 'completed' });
+    const { items } = await service.rides(driverA, {
+      ...range,
+      status: 'completed',
+    });
     expect(items[0]).toMatchObject({
       rideId: uid(41),
       originAddress: 'ITNL',
@@ -221,7 +287,12 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
       passengers: 2,
       amount: 61,
     });
-    expect(items[1]).toMatchObject({ originAddress: null, destinationAddress: null, passengers: 0, amount: 0 });
+    expect(items[1]).toMatchObject({
+      originAddress: null,
+      destinationAddress: null,
+      passengers: 0,
+      amount: 0,
+    });
   });
 
   it('uses local inclusive calendar boundaries and an optional status filter', async () => {
@@ -230,12 +301,15 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
         '2026-10-08T05:59:59.999Z','2026-10-08T06:00:00Z']::timestamptz[]) t;
       insert into public.rides values(gen_random_uuid(),'${uid(1)}','cancelled','2026-10-07T18:00:00Z','Campus','A',4,1)`);
     const day = { from: '2026-10-07', to: '2026-10-07' };
-    expect((await service.rides(driverA, { ...day, status: 'completed' })).total).toBe(2);
+    expect(
+      (await service.rides(driverA, { ...day, status: 'completed' })).total,
+    ).toBe(2);
     expect((await service.rides(driverA, day)).total).toBe(3);
   });
 
   it('returns the profile with the useful data only and no identifiers', async () => {
     const profile = await service.profile(driverA);
+    expect(typeof profile.memberSince).toBe('string');
     expect(profile).toEqual({
       fullName: 'Conductor 1',
       email: 'c1@example.com',
@@ -246,7 +320,7 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
       licenseExpiry: '2027-03-15',
       rating: 4.8,
       status: 'approved',
-      memberSince: expect.any(String),
+      memberSince: profile.memberSince,
     });
     expect(JSON.stringify(profile)).not.toContain(uid(1));
     const other = await service.profile(driverB);
@@ -284,8 +358,22 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
         totals: { trips: 1, passengers: 2, gross: 70, retained: 30, net: 40 },
       });
       expect(report.byMethod).toEqual([
-        { method: 'cash', payments: 1, passengers: 1, gross: 35, retained: 15, net: 20 },
-        { method: 'card', payments: 1, passengers: 1, gross: 35, retained: 15, net: 20 },
+        {
+          method: 'cash',
+          payments: 1,
+          passengers: 1,
+          gross: 35,
+          retained: 15,
+          net: 20,
+        },
+        {
+          method: 'card',
+          payments: 1,
+          passengers: 1,
+          gross: 35,
+          retained: 15,
+          net: 20,
+        },
       ]);
       expect(report).not.toHaveProperty('margins');
       expect(report.trips).toHaveLength(1);
@@ -333,18 +421,31 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
     });
 
     it('treats every payment as cash when bookings has no payment_method column', async () => {
-      await postgres.exec('alter table public.bookings drop column payment_method');
+      await postgres.exec(
+        'alter table public.bookings drop column payment_method',
+      );
       try {
         await postgres.exec(`
           insert into public.rides values('${uid(50)}','${uid(1)}','completed','2026-10-20T15:00:00Z','A','B',2,35);
           insert into public.bookings(booking_id,ride_id,status,seats_reserved) values('${uid(51)}','${uid(50)}','completed',1);
         `);
         const { byMethod, totals } = await service.weeklyReport(driverA, week);
-        expect(byMethod[0]).toMatchObject({ method: 'cash', payments: 1, net: 20 });
-        expect(byMethod[1]).toMatchObject({ method: 'card', payments: 0, gross: 0, net: 0 });
+        expect(byMethod[0]).toMatchObject({
+          method: 'cash',
+          payments: 1,
+          net: 20,
+        });
+        expect(byMethod[1]).toMatchObject({
+          method: 'card',
+          payments: 0,
+          gross: 0,
+          net: 0,
+        });
         expect(totals.net).toBe(20);
       } finally {
-        await postgres.exec('alter table public.bookings add column payment_method text');
+        await postgres.exec(
+          'alter table public.bookings add column payment_method text',
+        );
       }
     });
 
@@ -356,11 +457,26 @@ describe('driver endpoints run on PostgreSQL and only see their own data', () =>
     });
 
     it('lists completed trips without passengers and returns real zeros for an empty week', async () => {
-      await postgres.exec(`insert into public.rides values('${uid(60)}','${uid(1)}','completed','2026-10-21T15:00:00Z','A','B',4,35)`);
+      await postgres.exec(
+        `insert into public.rides values('${uid(60)}','${uid(1)}','completed','2026-10-21T15:00:00Z','A','B',4,35)`,
+      );
       const withTrip = await service.weeklyReport(driverA, week);
-      expect(withTrip.trips[0]).toMatchObject({ passengers: 0, gross: 0, retained: 0, net: 0 });
-      const empty = await service.weeklyReport(driverA, { weekStart: '2026-10-12' });
-      expect(empty.totals).toEqual({ trips: 0, passengers: 0, gross: 0, retained: 0, net: 0 });
+      expect(withTrip.trips[0]).toMatchObject({
+        passengers: 0,
+        gross: 0,
+        retained: 0,
+        net: 0,
+      });
+      const empty = await service.weeklyReport(driverA, {
+        weekStart: '2026-10-12',
+      });
+      expect(empty.totals).toEqual({
+        trips: 0,
+        passengers: 0,
+        gross: 0,
+        retained: 0,
+        net: 0,
+      });
       expect(empty.trips).toEqual([]);
       expect(empty.byMethod.map((m) => m.method)).toEqual(['cash', 'card']);
     });
