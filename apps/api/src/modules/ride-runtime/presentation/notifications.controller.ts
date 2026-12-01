@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -45,6 +46,14 @@ export class NotificationsController {
   }
   @Get('notifications') inbox(@CurrentUser() user: AuthenticatedUser) {
     return this.notifications.inbox(user.id);
+  }
+  @Get('notifications/:intentId')
+  @Header('Cache-Control', 'no-store')
+  resolve(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('intentId', ParseUUIDPipe) id: string,
+  ) {
+    return this.notifications.resolve(user.id, id);
   }
   @Post('notifications/:intentId/acknowledge') acknowledge(
     @CurrentUser() user: AuthenticatedUser,

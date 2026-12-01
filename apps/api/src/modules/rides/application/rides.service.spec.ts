@@ -124,7 +124,7 @@ describe('RidesService commands', () => {
     pricePerSeatCents: 4500,
   };
 
-  it('recalcula en backend y jamás usa el polyline enviado por el cliente', async () => {
+  it('recalcula la geometría y aplica la tarifa fija del servidor', async () => {
     const { service, rpc, compute } = createService();
     rpc.mockResolvedValueOnce({ data: 'ride-created', error: null });
 
@@ -153,7 +153,7 @@ describe('RidesService commands', () => {
         '22222222-2222-4222-8222-222222222222',
         '33333333-3333-4333-8333-333333333333',
       ],
-      price_per_seat: 45,
+      price_per_seat: 34,
     });
   });
 
@@ -173,9 +173,10 @@ describe('RidesService commands', () => {
     });
     expect(rpc.mock.calls[0]?.[0]).toBe('update_ride_v2');
     const updateArgs = rpc.mock.calls[0]?.[1] as {
-      p_payload: { origin_lat: number };
+      p_payload: { origin_lat: number; price_per_seat: number };
     };
     expect(updateArgs.p_payload.origin_lat).toBe(rideDto.origin.lat);
+    expect(updateArgs.p_payload.price_per_seat).toBe(34);
   });
 
   it('recovers a committed publication before calling the maps provider or catalog', async () => {
@@ -195,7 +196,7 @@ describe('RidesService commands', () => {
       p_request: expect.objectContaining({
         vehicleId: dto.vehicleId,
         destination: dto.destination,
-        pricePerSeatCents: dto.pricePerSeatCents,
+        pricePerSeatCents: 3400,
       }) as unknown,
     });
   });

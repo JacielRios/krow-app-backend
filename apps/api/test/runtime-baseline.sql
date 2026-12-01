@@ -4,7 +4,7 @@ do $$ begin
   if not exists(select from pg_roles where rolname='anon') then create role anon; end if;
   if not exists(select from pg_roles where rolname='authenticated') then create role authenticated; end if;
 end $$;
-create table public.users(uuid uuid primary key);
+create table public.users(uuid uuid primary key,is_active boolean default true,deleted_at timestamptz);
 create table public.driver_profiles(driver_id uuid primary key,user_id uuid not null references public.users);
 create table public.vehicles(vehicle_id uuid primary key,driver_id uuid references public.driver_profiles,capacity integer not null);
 create table public.transport_stops(stop_id uuid primary key,active boolean not null default true);

@@ -7,6 +7,7 @@ import {
   sign,
 } from 'node:crypto';
 import { connect } from 'node:http2';
+import type { PushNotification } from '../domain/push-notification.js';
 
 const base64url = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -23,6 +24,14 @@ export class DeliveryError extends Error {
 export class NotificationProviders {
   private googleToken?: { value: string; expires: number };
   constructor(private readonly config: ConfigService) {}
+  get apnsEnabled() {
+    return [
+      'APNS_KEY_ID',
+      'APNS_TEAM_ID',
+      'APNS_PRIVATE_KEY',
+      'APNS_BUNDLE_ID',
+    ].every((name) => Boolean(this.config.get<string>(name)));
+  }
   private key() {
     const key = Buffer.from(
       this.config.getOrThrow<string>('RUNTIME_TOKEN_ENCRYPTION_KEY'),
@@ -53,36 +62,21 @@ export class NotificationProviders {
   async push(
     platform: 'android' | 'ios',
     token: string,
-    notification: {
-      intentId: string;
-      rideId: string;
-      kind: string;
-      expiresAt: Date;
-      recipientId?: string;
-      bookingId?: string;
-    },
+    notification: PushNotification,
   ): Promise<string> {
-    const title =
-      notification.kind === 'safety'
-        ? 'KROW · Atención de seguridad'
-        : notification.kind === 'reminder'
-          ? 'KROW · Tu viaje sale pronto'
-          : 'KROW · Actualización de viaje';
-    const body =
-      notification.kind === 'proximity'
-        ? 'Tu parada está cerca. Abre el viaje para ver la información actual.'
-        : notification.kind === 'reminder'
-          ? 'Revisa el horario y tu parada antes de salir.'
-          : 'Hay una actualización importante. Abre el viaje para consultarla.';
+    const { title, body, target } = notification;
     const data = {
+      source: notification.source,
       intentId: notification.intentId,
-      rideId: notification.rideId,
+      eventKey: notification.eventKey,
+      collapseId: notification.collapseId ?? notification.intentId,
+      rideId: target.rideId,
       kind: notification.kind,
       expiresAt: String(notification.expiresAt.getTime()),
-      ...(notification.recipientId
-        ? { recipientId: notification.recipientId }
-        : {}),
-      ...(notification.bookingId ? { bookingId: notification.bookingId } : {}),
+      recipientId: notification.recipientId,
+      ...('bookingId' in target ? { bookingId: target.bookingId } : {}),
+      ...('stopId' in target && target.stopId ? { stopId: target.stopId } : {}),
+      ...('incidentId' in target ? { incidentId: target.incidentId } : {}),
     };
     if (platform === 'android') {
       const project = this.config.getOrThrow<string>('FCM_PROJECT_ID');
@@ -98,7 +92,7 @@ export class NotificationProviders {
           body: JSON.stringify({
             message: {
               token,
-              data,
+              data: { ...data, title, body },
               android: {
                 priority: 'HIGH',
                 ttl: `${Math.max(0, Math.floor((notification.expiresAt.getTime() - Date.now()) / 1000))}s`,
@@ -161,7 +155,7 @@ export class NotificationProviders {
         'apns-expiration': String(
           Math.floor(notification.expiresAt.getTime() / 1000),
         ),
-        'apns-collapse-id': notification.intentId,
+        'apns-collapse-id': data.collapseId,
       });
       let status = 0,
         id = '',
@@ -197,7 +191,11 @@ export class NotificationProviders {
             alert: { title, body },
             sound: 'default',
             category: 'KROW_TRIP',
-            'interruption-level': 'time-sensitive',
+            'interruption-level': ['safety', 'proximity'].includes(
+              notification.kind,
+            )
+              ? 'time-sensitive'
+              : 'active',
           },
           ...data,
         }),

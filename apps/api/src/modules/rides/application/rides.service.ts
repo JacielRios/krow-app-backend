@@ -13,6 +13,7 @@ import type { AuthenticatedUser } from '../../auth/domain/authenticated-user.js'
 import { RoutesService } from '../../routes/application/routes.service.js';
 import { CAMPUS_ORIGIN } from '../../routes/domain/campus-origin.js';
 import { PilotService } from '../../pilot/pilot.service.js';
+import { RIDE_FARE_CENTS } from '../domain/ride-fare.js';
 import type {
   CreateRideDto,
   DriverRidesQueryDto,
@@ -490,7 +491,7 @@ export class RidesService {
       destinationAddress: dto.destinationAddress?.trim() || null,
       departureTime: new Date(dto.departureTime).toISOString(),
       availableSeats: dto.availableSeats,
-      pricePerSeatCents: dto.pricePerSeatCents,
+      pricePerSeatCents: RIDE_FARE_CENTS,
       transportStopIds: dto.transportStopIds ?? [],
     };
   }
@@ -518,7 +519,7 @@ export class RidesService {
       route_calculated_at: computed.preview.calculatedAt,
       departure_time: dto.departureTime,
       available_seats: dto.availableSeats,
-      price_per_seat: dto.pricePerSeatCents / 100,
+      price_per_seat: RIDE_FARE_CENTS / 100,
       transport_stop_ids: selectedStopIds,
     };
   }

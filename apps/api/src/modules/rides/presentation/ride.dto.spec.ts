@@ -135,4 +135,13 @@ describe('required route coordinate HTTP validation', () => {
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('accepts publishing without a client-supplied fare', async () => {
+    const { payload } = cases[0];
+    const { pricePerSeatCents: legacyFare, ...ride } = payload;
+    void legacyFare;
+    await expect(
+      pipe.transform(ride, { type: 'body', metatype: CreateRideDto }),
+    ).resolves.toBeInstanceOf(CreateRideDto);
+  });
 });

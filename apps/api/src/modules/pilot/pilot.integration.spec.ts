@@ -129,6 +129,7 @@ describe('pilot SQL integration (isolated embedded PostgreSQL)', () => {
     for (const name of [
       '20261020191646_booking_departure_deadline.sql',
       '20261020191658_ride_publication_idempotency.sql',
+      '20261119214234_contextual_pilot_push.sql',
     ])
       await pg.exec(
         await readFile(
@@ -969,8 +970,8 @@ describe('pilot SQL integration (isolated embedded PostgreSQL)', () => {
     )[0].token_encrypted;
     await db.query('delete from krow_pilot.outbox');
     await db.query(
-      "insert into krow_pilot.outbox(event_key,ride_id,booking_id,recipient_id,kind) values($2::uuid::text||':confirmed',$1,$2::uuid,$3,'booking')",
-      [rideId, bookingId, driver.id],
+      "update public.bookings set status='pending' where booking_id=$1",
+      [bookingId],
     );
     await notifications.dispatch();
     expect(push).toHaveBeenCalledTimes(1);
@@ -1014,16 +1015,20 @@ describe('pilot SQL integration (isolated embedded PostgreSQL)', () => {
       { push } as unknown as NotificationProviders,
     );
     await notifications.register(
-      driver.id,
+      passenger.id,
       randomUUID(),
-      'synthetic-driver-token',
+      'synthetic-passenger-token',
     );
     await notifications.dispatch();
     expect(push).toHaveBeenCalledTimes(1);
     expect(push.mock.calls[0]).toEqual([
       'android',
-      'synthetic-driver-token',
-      expect.objectContaining({ bookingId, rideId, recipientId: driver.id }),
+      'synthetic-passenger-token',
+      expect.objectContaining({
+        title: 'Reserva confirmada',
+        target: { screen: 'booking', bookingId, rideId },
+        recipientId: passenger.id,
+      }),
     ]);
     const old = await db.query<{ status: string }>(
       'select status from krow_pilot.outbox where event_key=$1',
@@ -1031,6 +1036,104 @@ describe('pilot SQL integration (isolated embedded PostgreSQL)', () => {
     );
     expect(old).toHaveLength(2);
     expect(old.every((row) => row.status === 'expired')).toBe(true);
+  });
+  it('resolves the exact request for its owner and falls back after a response', async () => {
+    await db.query(
+      "update public.bookings set status='pending' where booking_id=$1",
+      [bookingId],
+    );
+    const [intent] = await db.query<{ intent_id: string }>(
+      'select intent_id from krow_pilot.outbox where event_key=$1 and recipient_id=$2',
+      [bookingId + ':pending', driver.id],
+    );
+    const notifications = new PilotNotifications(
+      db,
+      new ConfigService(),
+      {} as NotificationProviders,
+    );
+    await expect(
+      notifications.resolve(outsider.id, intent.intent_id),
+    ).rejects.toThrow('Aviso no disponible');
+    await expect(
+      notifications.resolve(driver.id, intent.intent_id),
+    ).resolves.toEqual({
+      target: { screen: 'booking', bookingId, rideId },
+    });
+    await service.updateBooking(driver, bookingId, 'rejected');
+    const resolved = await notifications.resolve(driver.id, intent.intent_id);
+    expect(resolved).toHaveProperty('fallback', 'bookings');
+    expect(resolved).toHaveProperty(
+      'message',
+      expect.stringContaining('atendida'),
+    );
+  });
+  it('sends chat to the other participant and retries only the device that failed', async () => {
+    await db.query('delete from krow_pilot.outbox');
+    const { messageId } = await service.send(
+      driver,
+      bookingId,
+      randomUUID(),
+      'Mensaje privado',
+    );
+    let transient = true;
+    const push = jest.fn((_platform: string, token: string) => {
+      if (token === 'synthetic-apns-device' && transient)
+        return Promise.reject(new DeliveryError('apns_timeout'));
+      return Promise.resolve('accepted');
+    });
+    const notifications = new PilotNotifications(
+      db,
+      new ConfigService({
+        PILOT_PUSH_ENABLED: 'true',
+        PILOT_PUSH_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
+      }),
+      { push, apnsEnabled: true } as unknown as NotificationProviders,
+    );
+    await notifications.register(
+      passenger.id,
+      randomUUID(),
+      'synthetic-fcm-device',
+    );
+    await notifications.register(
+      passenger.id,
+      randomUUID(),
+      'synthetic-apns-device',
+      'ios',
+    );
+    await notifications.dispatch();
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(push).toHaveBeenCalledWith(
+      'android',
+      'synthetic-fcm-device',
+      expect.objectContaining({
+        eventKey: messageId,
+        title: 'Nuevo mensaje del conductor',
+        target: { screen: 'chat', rideId, bookingId },
+      }),
+    );
+    const [intent] = await db.query<{ intent_id: string }>(
+      'select intent_id from krow_pilot.outbox where event_key=$1',
+      [messageId],
+    );
+    await expect(
+      notifications.resolve(driver.id, intent.intent_id),
+    ).rejects.toThrow('Aviso no disponible');
+    await expect(
+      notifications.resolve(passenger.id, intent.intent_id),
+    ).resolves.toEqual({
+      target: { screen: 'chat', rideId, bookingId },
+    });
+    transient = false;
+    await db.query(
+      'update krow_pilot.outbox set next_at=now() where intent_id=$1',
+      [intent.intent_id],
+    );
+    await notifications.dispatch();
+    expect(push.mock.calls.map(([, token]) => token).sort()).toEqual([
+      'synthetic-apns-device',
+      'synthetic-apns-device',
+      'synthetic-fcm-device',
+    ]);
   });
   it('shares a minimal invitation, preserves participant access and rejects unavailable trips', async () => {
     const invitation = await service.invitation(outsider, rideId);

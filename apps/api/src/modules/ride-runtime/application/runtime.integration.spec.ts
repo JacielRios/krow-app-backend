@@ -172,11 +172,30 @@ integration(
       const worker = new RuntimeWorker(db, streams, {} as TrackingService);
       await worker.project(events[0]);
       await worker.project(events[0]);
-      const intents = await db.query<{ recipient_id: string }>(
-        'select recipient_id from krow_runtime.notification_intents where ride_id=$1',
+      const intents = await db.query<{
+        recipient_id: string;
+        intent_id: string;
+      }>(
+        'select intent_id,recipient_id from krow_runtime.notification_intents where ride_id=$1',
         [rideId],
       );
       expect(intents.map((n) => n.recipient_id)).toEqual([p]);
+      const config = new ConfigService();
+      const provider = new NotificationProviders(config);
+      const notifications = new NotificationsService(
+        service,
+        streams,
+        provider,
+        config,
+      );
+      await expect(
+        notifications.resolve(driver, intents[0].intent_id),
+      ).rejects.toThrow('Aviso no disponible');
+      await expect(
+        notifications.resolve(p, intents[0].intent_id),
+      ).resolves.toEqual({
+        target: { screen: 'runtime', rideId },
+      });
     });
     it('expires served-stop notices before push and audits human safety acknowledgement', async () => {
       const p = await passenger(),
@@ -202,17 +221,42 @@ integration(
         [rideId, p, `${rideId}:${stops[0]}:pickup`],
       );
       await db.query(
+        "update krow_runtime.rides set state='in_progress' where ride_id=$1",
+        [rideId],
+      );
+      const [proximity] = await db.query<{ intent_id: string }>(
+        "select intent_id from krow_runtime.notification_intents where ride_id=$1 and kind='proximity'",
+        [rideId],
+      );
+      await expect(
+        notifications.resolve(p, proximity.intent_id),
+      ).resolves.toEqual({
+        target: { screen: 'runtime', rideId, stopId: stops[0] },
+      });
+      await db.query(
         "update krow_runtime.stop_visits set state='servicing' where ride_id=$1 and stop_id=$2",
         [rideId, stops[0]],
       );
       await notifications.dispatch();
       expect(push).not.toHaveBeenCalled();
+      await expect(
+        notifications.resolve(p, proximity.intent_id),
+      ).resolves.toMatchObject({ fallback: 'home' });
       const incidentId = randomUUID(),
         operator = await passenger();
       expect(
         (await notifications.incident(p, rideId, incidentId, 'critical'))
           .humanAcknowledged,
       ).toBe(false);
+      const [report] = await db.query<{ intent_id: string }>(
+        "select intent_id from krow_runtime.notification_intents where ride_id=$1 and kind='safety'",
+        [rideId],
+      );
+      await expect(notifications.resolve(p, report.intent_id)).resolves.toEqual(
+        {
+          target: { screen: 'incident', rideId, incidentId },
+        },
+      );
       await notifications.incidentAction(operator, incidentId, 'acknowledged');
       expect(
         (await notifications.incident(p, rideId, incidentId, 'critical'))
@@ -227,6 +271,14 @@ integration(
           [incidentId],
         ),
       ).toHaveLength(1);
+      await notifications.incidentAction(operator, incidentId, 'responding');
+      await notifications.incidentAction(operator, incidentId, 'resolved');
+      const resolved = await notifications.resolve(p, report.intent_id);
+      expect(resolved).toHaveProperty('fallback', 'home');
+      expect(resolved).toHaveProperty(
+        'message',
+        expect.stringContaining('resuelto'),
+      );
     });
     it('allows disjoint reservations and rejects overlapping capacity', async () => {
       const a = await request(await passenger(), 0, 1),

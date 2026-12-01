@@ -12,6 +12,7 @@ import { GoogleMapsService } from '../../maps/infrastructure/google-maps.service
 import { decodeGooglePolyline } from '../domain/polyline.js';
 import { CAMPUS_ORIGIN } from '../domain/campus-origin.js';
 import { PilotDatabase } from '../../pilot/pilot.database.js';
+import { RIDE_FARE_CENTS } from '../../rides/domain/ride-fare.js';
 import { projectToPath } from '../domain/corridor-geometry.js';
 import type {
   RoutePreviewRequestDto,
@@ -326,10 +327,7 @@ export class RoutesService {
       destination_lng: dto.destination.lng,
       default_vehicle_id: dto.defaultVehicleId,
       default_available_seats: dto.defaultAvailableSeats,
-      default_price_per_seat:
-        dto.defaultPricePerSeatCents == null
-          ? undefined
-          : dto.defaultPricePerSeatCents / 100,
+      default_price_per_seat: RIDE_FARE_CENTS / 100,
       transport_stop_ids: selectedStops,
       route_geojson: computed.routeGeoJson,
     };
@@ -395,10 +393,7 @@ export class RoutesService {
       defaults: {
         vehicleId: route.default_vehicle_id,
         availableSeats: route.default_available_seats,
-        pricePerSeatCents:
-          route.default_price_per_seat == null
-            ? null
-            : Math.round(Number(route.default_price_per_seat) * 100),
+        pricePerSeatCents: RIDE_FARE_CENTS,
       },
       stops,
       hasStaleStops: stops.some((stop) => !stop.active),

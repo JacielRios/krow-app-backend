@@ -51,11 +51,12 @@ export class CreateRideDto {
   transportStopIds?: string[];
   @IsDateString() departureTime!: string;
   @IsInt() @Min(1) @Max(20) availableSeats!: number;
-  // A reservation of up to twenty seats must still fit the committed int cents.
+  // Accepted for compatibility with older clients. The server sets the fare.
+  @IsOptional()
   @IsInt()
   @Min(1)
   @Max(Math.floor(2_147_483_647 / 20))
-  pricePerSeatCents!: number;
+  pricePerSeatCents?: number;
 }
 
 export class SearchRidesDto {

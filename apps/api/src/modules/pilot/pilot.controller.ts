@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -60,6 +61,7 @@ class SessionDto {
 class DeviceDto {
   @IsUUID() deviceId!: string;
   @IsString() @MinLength(20) @MaxLength(4096) token!: string;
+  @IsOptional() @IsIn(['android', 'ios']) platform?: 'android' | 'ios';
 }
 class AttendDto {
   @IsIn(['board', 'dropoff', 'no-show']) action!:
@@ -149,7 +151,20 @@ export class PilotController {
     @CurrentUser() u: AuthenticatedUser,
     @Body() dto: DeviceDto,
   ) {
-    return this.notifications.register(u.id, dto.deviceId, dto.token);
+    return this.notifications.register(
+      u.id,
+      dto.deviceId,
+      dto.token,
+      dto.platform,
+    );
+  }
+  @Get('notifications/:intentId')
+  @Header('Cache-Control', 'no-store')
+  resolveNotification(
+    @CurrentUser() u: AuthenticatedUser,
+    @Param('intentId', ParseUUIDPipe) id: string,
+  ) {
+    return this.notifications.resolve(u.id, id);
   }
   @Delete('devices/:deviceId') removeDevice(
     @CurrentUser() u: AuthenticatedUser,

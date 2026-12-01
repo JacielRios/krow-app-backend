@@ -6,6 +6,11 @@ import { PilotDatabase } from '../../pilot/pilot.database.js';
 
 const testUrl = process.env.TEST_PILOT_DATABASE_URL;
 const integration = testUrl ? describe : describe.skip;
+const migrationSql = (file: string) =>
+  readFile(
+    new URL('../../../../../../supabase/migrations/' + file, import.meta.url),
+    'utf8',
+  );
 
 // Real locking and permissions; synthetic catalog geometry, never live data.
 integration('publication receipts on real PostgreSQL', () => {
@@ -17,6 +22,11 @@ integration('publication receipts on real PostgreSQL', () => {
     vehicle = randomUUID();
   const campus = randomUUID(),
     stop = randomUUID();
+  const legacyRide = randomUUID(),
+    completedRide = randomUUID(),
+    enrolledRide = randomUUID(),
+    legacyBooking = randomUUID(),
+    legacyRequestId = randomUUID();
   let admin: pg.Pool, owner: pg.Pool, db: PilotDatabase;
   let databaseCreated = false,
     loginCreated = false;
@@ -61,15 +71,7 @@ integration('publication receipts on real PostgreSQL', () => {
       '20261020191646_booking_departure_deadline.sql',
       '20261020191658_ride_publication_idempotency.sql',
     ])
-      await owner.query(
-        await readFile(
-          new URL(
-            '../../../../../../supabase/migrations/' + file,
-            import.meta.url,
-          ),
-          'utf8',
-        ),
-      );
+      await owner.query(await migrationSql(file));
     const corridor = (
       await owner.query<{ corridor_id: string }>(
         "select corridor_id from public.transport_corridors where code='pablo-livas'",
@@ -99,6 +101,48 @@ integration('publication receipts on real PostgreSQL', () => {
       available_seats: 3,
       price_per_seat: 12.34,
     };
+    await owner.query(`
+      create schema krow_runtime;
+      create table krow_runtime.rides(ride_id uuid primary key references public.rides);
+      create schema krow_pilot;
+    `);
+    const runtime = await migrationSql('20260928170611_ride_runtime_v2.sql');
+    await owner.query(
+      runtime.slice(
+        runtime.indexOf(
+          'create or replace function krow_runtime.guard_legacy_write',
+        ),
+        runtime.indexOf('create trigger runtime_guard_booking'),
+      ),
+    );
+    const pilot = await migrationSql('20261006221452_pilot_online.sql');
+    await owner.query(
+      pilot.slice(
+        pilot.indexOf('create table krow_pilot.booking_prices'),
+        pilot.indexOf('revoke all on all functions in schema krow_pilot'),
+      ),
+    );
+    await owner.query(
+      `insert into public.rides(ride_id,status,departure_time,price_per_seat)
+       values ($1,'scheduled',now() + interval '1 hour',12.34),
+              ($2,'completed',now() - interval '1 hour',12.34),
+              ($3,'full',now() + interval '1 hour',12.34)`,
+      [legacyRide, completedRide, enrolledRide],
+    );
+    await owner.query('insert into krow_runtime.rides values ($1)', [
+      enrolledRide,
+    ]);
+    await owner.query(
+      `insert into public.bookings(booking_id,ride_id,status,seats_reserved)
+       values ($1,$2,'pending',2)`,
+      [legacyBooking, legacyRide],
+    );
+    await owner.query(
+      `insert into private.ride_publication_requests(actor_id,request_id,request_payload,ride_id)
+       values ($1,$2,'{"pricePerSeatCents":1234,"availableSeats":3}',$3)`,
+      [actor, legacyRequestId, legacyRide],
+    );
+    await owner.query(await migrationSql('20261125213657_fixed_ride_fare.sql'));
     await owner.query(
       'grant select on public.users to krow_pilot_service; grant update(is_active) on public.users to krow_pilot_service',
     );
@@ -144,12 +188,21 @@ integration('publication receipts on real PostgreSQL', () => {
       [0, 1, 2, 3].map(() => db.routeRpc(actor, 'create_ride_v2', [data])),
     );
     expect(new Set(results).size).toBe(1);
-    expect((await owner.query('select * from public.rides')).rows).toHaveLength(
-      1,
-    );
     expect(
-      (await owner.query('select * from private.ride_publication_requests'))
-        .rows,
+      (
+        await owner.query(
+          'select price_per_seat from public.rides where ride_id=$1',
+          [results[0]],
+        )
+      ).rows,
+    ).toEqual([{ price_per_seat: '34' }]);
+    expect(
+      (
+        await owner.query(
+          'select * from private.ride_publication_requests where request_id=$1',
+          [requestId],
+        )
+      ).rows,
     ).toHaveLength(1);
     await expect(
       db.routeRpc(actor, 'get_ride_publication', [requestId, request]),
@@ -163,6 +216,61 @@ integration('publication receipts on real PostgreSQL', () => {
     await expect(
       db.query('select * from private.ride_publication_requests'),
     ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('fixes the advertised fare and preserves existing booking amounts and receipts', async () => {
+    const fares = await owner.query<{
+      ride_id: string;
+      price_per_seat: string;
+    }>(
+      'select ride_id, price_per_seat from public.rides where ride_id = any($1::uuid[])',
+      [[legacyRide, completedRide, enrolledRide]],
+    );
+    expect(
+      Object.fromEntries(fares.rows.map((r) => [r.ride_id, r.price_per_seat])),
+    ).toEqual({
+      [legacyRide]: '34',
+      [completedRide]: '12.34',
+      [enrolledRide]: '34',
+    });
+    const newBooking = randomUUID();
+    await owner.query(
+      `insert into public.bookings(booking_id,ride_id,status,seats_reserved)
+       values ($1,$2,'pending',2)`,
+      [newBooking, legacyRide],
+    );
+    const amounts = await owner.query<{ amount_cents: number }>(
+      'select amount_cents from krow_pilot.booking_prices where booking_id = any($1::uuid[]) order by amount_cents',
+      [[legacyBooking, newBooking]],
+    );
+    expect(amounts.rows.map((row) => row.amount_cents)).toEqual([2468, 6800]);
+    await expect(
+      db.routeRpc(actor, 'get_ride_publication', [
+        legacyRequestId,
+        { pricePerSeatCents: 3400, availableSeats: 3 },
+      ]),
+    ).resolves.toBe(legacyRide);
+    await expect(
+      db.routeRpc(actor, 'get_ride_publication', [
+        legacyRequestId,
+        { pricePerSeatCents: 3400, availableSeats: 2 },
+      ]),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const edited = await owner.query(
+      'update public.rides set price_per_seat=99 where ride_id=$1 returning price_per_seat',
+      [legacyRide],
+    );
+    expect(edited.rows).toEqual([{ price_per_seat: '34' }]);
+    const favorite = await owner.query(
+      'insert into public.favorite_routes(default_price_per_seat) values (99) returning route_id, default_price_per_seat',
+    );
+    expect(favorite.rows[0].default_price_per_seat).toBe('34');
+    const editedFavorite = await owner.query(
+      'update public.favorite_routes set default_price_per_seat=99 where route_id=$1 returning default_price_per_seat',
+      [favorite.rows[0].route_id],
+    );
+    expect(editedFavorite.rows).toEqual([{ default_price_per_seat: '34' }]);
   });
 
   it('also serializes callers at the SQL boundary, without the NestJS transaction wrapper', async () => {

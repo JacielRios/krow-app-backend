@@ -9,6 +9,9 @@ do $$ begin
 end $$;
 grant usage on schema public,krow_runtime to krow_runtime_service;
 grant select on public.rides,public.bookings,public.ride_stops,public.driver_profiles,public.transport_stops to krow_runtime_service;
+grant select(uuid,is_active,deleted_at) on public.users to krow_runtime_service;
+drop policy if exists runtime_service_notification_recipient on public.users;
+create policy runtime_service_notification_recipient on public.users for select to krow_runtime_service using (true);
 grant update(status) on public.rides to krow_runtime_service;
 grant insert,update(status) on public.bookings to krow_runtime_service;
 grant insert on public.ride_status_history to krow_runtime_service;

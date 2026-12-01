@@ -179,7 +179,7 @@ export type Database = {
           version?: number;
           departure_time: string;
           available_seats: number;
-          price_per_seat: number;
+          price_per_seat?: number;
           status?: string;
           created_at?: string;
         };

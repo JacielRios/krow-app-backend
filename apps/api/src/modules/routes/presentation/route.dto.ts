@@ -69,6 +69,7 @@ export class SaveFavoriteRouteDto {
   transportStopIds?: string[];
   @IsOptional() @IsUUID() defaultVehicleId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(20) defaultAvailableSeats?: number;
+  // Accepted for compatibility with older clients. Favorites use the fixed fare.
   @IsOptional()
   @IsInt()
   @Min(1)

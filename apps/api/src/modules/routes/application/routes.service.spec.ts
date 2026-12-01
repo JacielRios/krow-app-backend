@@ -133,8 +133,14 @@ describe('RoutesService origin and failure safeguards', () => {
       const { service, rpc, forUser, routePreview, routeRpc } = setup(usePilot);
       const result =
         operation === 'create'
-          ? await service.createFavorite(user, dto)
-          : await service.updateFavorite(user, 'existing-favorite', dto);
+          ? await service.createFavorite(user, {
+              ...dto,
+              defaultPricePerSeatCents: 4500,
+            })
+          : await service.updateFavorite(user, 'existing-favorite', {
+              ...dto,
+              defaultPricePerSeatCents: 4500,
+            });
       expect(result).toEqual({ routeId: 'saved-favorite' });
       expect(routePreview).toHaveBeenCalledWith(
         CAMPUS_ORIGIN,
@@ -153,6 +159,7 @@ describe('RoutesService origin and failure safeguards', () => {
         origin_lng: CAMPUS_ORIGIN.lng,
         transport_stop_ids: ['campus-stop', 'verified-stop'],
         corridor_id: dto.corridorId,
+        default_price_per_seat: 34,
       });
       expect(payload).toHaveProperty(
         'route_id',
@@ -177,7 +184,7 @@ describe('RoutesService origin and failure safeguards', () => {
     const payload = rpc.mock.calls[0][1].p_payload as Record<string, unknown>;
     expect(payload.default_vehicle_id).toBeUndefined();
     expect(payload.default_available_seats).toBeUndefined();
-    expect(payload.default_price_per_seat).toBeUndefined();
+    expect(payload.default_price_per_seat).toBe(34);
   });
 
   it('keeps the actual historical origin in a generic preview', async () => {

@@ -10,21 +10,21 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { RuntimeService } from './runtime.service.js';
 import { RuntimeStreams } from '../infrastructure/runtime-streams.js';
+import type { PushResolution } from '../domain/push-notification.js';
+import {
+  runtimePushEvent,
+  type RuntimePushIntent,
+} from './runtime.push-events.js';
 import {
   DeliveryError,
   NotificationProviders,
 } from '../infrastructure/notification-providers.js';
 
-interface Delivery {
+interface Delivery extends RuntimePushIntent {
   attempt_id: string;
-  intent_id: string;
-  ride_id: string;
-  recipient_id: string;
   device_id: string;
   platform: 'android' | 'ios';
   token_encrypted: string;
-  kind: string;
-  expires_at: Date;
   attempts: number;
 }
 @Injectable()
@@ -70,6 +70,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   ) {
     if (!token.trim()) throw new ConflictException('Token vacío');
     await this.runtime.db.transaction(async (client) => {
+      await client.query(
+        'select pg_advisory_xact_lock(hashtextextended($1,0))',
+        [deviceId],
+      );
       // A device changing accounts must not retain subscriptions for the former user.
       await client.query(
         'update krow_runtime.devices set revoked_at=now() where device_id=$1 and actor_id<>$2',
@@ -103,6 +107,27 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       'select intent_id as "intentId",ride_id as "rideId",kind,created_at as "createdAt",expires_at as "expiresAt",acknowledged_at as "acknowledgedAt" from krow_runtime.notification_intents where recipient_id=$1 and created_at>now()-interval \'30 days\' order by created_at desc limit 100',
       [actor],
     );
+  }
+  async resolve(actor: string, intentId: string): Promise<PushResolution> {
+    const [intent] = await this.runtime.db.query<RuntimePushIntent>(
+      'select * from krow_runtime.notification_intents where intent_id=$1 and recipient_id=$2',
+      [intentId, actor],
+    );
+    if (!intent) throw new NotFoundException('Aviso no disponible');
+    if (intent.expires_at.getTime() > Date.now()) {
+      const event = await runtimePushEvent(this.runtime.db, intent);
+      if (event) return { target: event.target };
+    }
+    const messages: Record<string, string> = {
+      route_changed: 'El recorrido volvió a cambiar o el viaje ya terminó.',
+      proximity:
+        'La parada ya fue atendida o el seguimiento dejó de estar disponible.',
+      safety: 'El reporte ya fue resuelto o este aviso venció.',
+    };
+    return {
+      message: messages[intent.kind] ?? 'Este aviso ya no está disponible.',
+      fallback: 'home',
+    };
   }
   async incident(actor: string, rideId: string, id: string, severity: string) {
     await this.runtime.authorize(actor, rideId);
@@ -184,13 +209,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
   async dispatch() {
     const db = this.runtime.db;
-    // Invalidate before claiming delivery, including messages that waited in a retry queue.
-    await db.query(`update krow_runtime.notification_intents n set expires_at=now()
-      where n.expires_at>now() and (
-        (n.kind in ('proximity','route_changed') and not exists(select 1 from public.bookings b join krow_runtime.rides r using(ride_id) where b.ride_id=n.ride_id and b.user_id=n.recipient_id and b.status in ('confirmed','in_progress') and r.state in ('scheduled','in_progress')))
-        or (n.kind='proximity' and exists(select 1 from krow_runtime.stop_visits v where v.ride_id=n.ride_id and v.stop_id::text=split_part(n.event_key,':',2) and v.state not in ('pending','approaching')))
-        or (n.kind='route_changed' and exists(select 1 from krow_runtime.notification_intents newer where newer.ride_id=n.ride_id and newer.recipient_id=n.recipient_id and newer.kind=n.kind and newer.created_at>n.created_at))
-      )`);
     await db.query(`insert into krow_runtime.delivery_attempts(intent_id,device_id,channel,status)
       select n.intent_id,d.device_id,d.platform,'pending' from krow_runtime.notification_intents n join krow_runtime.devices d on d.actor_id=n.recipient_id
       where n.expires_at>now() and n.acknowledged_at is null and d.revoked_at is null on conflict do nothing`);
@@ -207,15 +225,21 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     await Promise.all(
       attempts.map(async (a) => {
         try {
+          const event =
+            a.expires_at.getTime() > Date.now()
+              ? await runtimePushEvent(db, a)
+              : null;
+          if (!event) {
+            await db.query(
+              "update krow_runtime.delivery_attempts set status='expired',lease_until=null,updated_at=now() where attempt_id=$1 and lease_owner=$2",
+              [a.attempt_id, this.owner],
+            );
+            return;
+          }
           const providerId = await this.providers.push(
             a.platform,
             this.providers.decrypt(a.token_encrypted),
-            {
-              intentId: a.intent_id,
-              rideId: a.ride_id,
-              kind: a.kind,
-              expiresAt: a.expires_at,
-            },
+            event,
           );
           await db.query(
             "update krow_runtime.delivery_attempts set status='accepted',provider_id=$3,lease_until=null,updated_at=now() where attempt_id=$1 and lease_owner=$2",
@@ -235,8 +259,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           );
           if (permanent)
             await db.query(
-              'update krow_runtime.devices set revoked_at=now() where actor_id=$1 and device_id=$2',
-              [a.recipient_id, a.device_id],
+              'update krow_runtime.devices set revoked_at=now() where actor_id=$1 and device_id=$2 and token_encrypted=$3',
+              [a.recipient_id, a.device_id, a.token_encrypted],
             );
         }
       }),
