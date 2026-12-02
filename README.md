@@ -41,6 +41,13 @@ La continuación Android **0.7.0** incorpora permiso de notificaciones al abrir,
 
 La [matriz actual de las nueve actividades](docs/compliance-current-20261020.md) distingue implementación, pruebas automatizadas y aceptación física pendiente. Los informes de etapas anteriores conservan su estado histórico.
 
+## Pagos con tarjeta (prototipo, fuera del piloto)
+
+La rama `feat/mercadopago-pagos` contiene un prototipo de pagos con Mercado Pago
+(Orders API, Card Payment Brick y webhook firmado) validado en ambiente de prueba
+el 2 de diciembre de 2026. No está en producción. Contexto, cuentas, evidencias y
+plan de integración: [docs/mercadopago-pagos-20261202.md](docs/mercadopago-pagos-20261202.md).
+
 ## Requisitos
 
 - Node.js 24 recomendado, o 22.22.2 o superior dentro de la rama 22.

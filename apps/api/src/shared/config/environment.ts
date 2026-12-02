@@ -87,6 +87,22 @@ export function validateEnvironment(
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('PORT debe ser un número entero entre 1 y 65535');
 
+  if (!['', 'true', 'false'].includes(read('PAYMENTS_ENABLED')))
+    throw new Error('PAYMENTS_ENABLED debe ser true o false');
+  if (read('PAYMENTS_ENABLED') === 'true') {
+    if (read('RIDE_PILOT_ENABLED') !== 'true')
+      throw new Error('Los pagos con tarjeta requieren RIDE_PILOT_ENABLED');
+    const absentPayments = [
+      'MERCADOPAGO_ACCESS_TOKEN',
+      'MERCADOPAGO_PUBLIC_KEY',
+      'MERCADOPAGO_WEBHOOK_SECRET',
+    ].filter((key) => !read(key).trim());
+    if (absentPayments.length)
+      throw new Error(
+        `Configuración de Mercado Pago incompleta: ${absentPayments.join(', ')}`,
+      );
+  }
+
   if (!['', 'true', 'false'].includes(read('RIDE_RUNTIME_ENABLED')))
     throw new Error('RIDE_RUNTIME_ENABLED debe ser true o false');
   if (read('RIDE_RUNTIME_ENABLED') === 'true') {

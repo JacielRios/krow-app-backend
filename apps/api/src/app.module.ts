@@ -16,6 +16,7 @@ import { RideRuntimeModule } from './modules/ride-runtime/ride-runtime.module.js
 import { PilotModule } from './modules/pilot/pilot.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { DriversModule } from './modules/drivers/drivers.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { DriversModule } from './modules/drivers/drivers.module.js';
     PilotModule,
     AdminModule,
     DriversModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
 })

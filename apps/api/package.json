@@ -38,6 +38,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "kafkajs": "2.2.4",
+    "mercadopago": "3.6.2",
     "pg": "8.23.0",
     "redis": "5.12.1",
     "reflect-metadata": "^0.2.2",
